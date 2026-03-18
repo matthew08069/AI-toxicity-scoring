@@ -8,4 +8,5 @@ data/
 output/
 
 # macOS
-.DS_Store
+.DS_Storedata/
+output/
