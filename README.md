@@ -37,13 +37,21 @@ toxicity-scoring/
 │   │   └── run_pipeline.py   # Unified CLI pipeline
 │   └── parsing/
 │       └── parse_json_to_csv.py
+├── templates/             # Flask HTML templates
+│   ├── index.html
+│   └── results.html
+├── static/
+│   ├── css/
+│   │   └── style.css
+│   └── js/
+│       └── app.js
+├── app.py                 # Flask application (web UI)
+├── service.py             # Pipeline service wrapper
 ├── requirements.txt
 └── README.md
 ```
 
----
-
-## Installation
+## Installation for first time users
 
 ### 1. Create virtual environment
 ```bash
@@ -62,24 +70,49 @@ python3 -m pip install -r requirements.txt
 
 ---
 
+## Usage (Web UI)
+
+Run the Flask app:
+
+```bash
+python3 app.py
+```
+
+Open your browser and go to:
+```
+http://127.0.0.1:5000
+```
+
+Features in the UI:
+- Upload CSV/Parquet file
+- Select text column and entity column
+- View aggregated results table (sortable + searchable)
+- Interactive bar chart (switch metrics)
+- Histogram of toxicity distribution
+- Box plot per entity (spread + outliers)
+- Download aggregated and detailed CSV outputs
+- View run metadata (file, columns, outputs)
+
+---
+
 ## Usage (CLI)
 
 ### Parquet Example
 ```bash
 python3 src/detoxify_pipeline/run_pipeline.py \
-  --input data/2026-02-04.parquet \
-  --text-column content \
-  --entity-column agent_name \
-  --output output/agent_toxicity_scores.csv
+  --input <path to parquet file> \
+  --text-column <column name> \
+  --entity-column <column name> \
+  --output output/toxicity_scores.csv
 ```
 
 ### CSV Example
 ```bash
 python3 src/detoxify_pipeline/run_pipeline.py \
-  --input data/user-comment.csv \
-  --text-column comment \
-  --entity-column user_id \
-  --output output/user_toxicity_scores.csv
+  --input <path to csv file> \
+  --text-column <column name> \
+  --entity-column <column name> \
+  --output output/toxicity_scores.csv
 ```
 
 ### Optional Parameters
@@ -90,7 +123,7 @@ python3 src/detoxify_pipeline/run_pipeline.py \
 
 ## Output
 
-The pipeline generates two files:
+The pipeline generates two files (also available for download in the web UI):
 
 ### 1. Aggregated Results
 ```
@@ -144,6 +177,12 @@ These provide deeper insight into *what kind* of harmful behavior an agent produ
 - Uses **Detoxify multi-label classification**
 - Provides both **comment-level and agent-level analysis**
 - Batch processing with progress bar (`tqdm`)
+- Interactive **Flask web dashboard**
+  - Sortable & searchable results table
+  - Metric-switchable bar chart
+  - Histogram and box plot visualizations
+  - CSV download support
+  - Run metadata display
 - CLI-based pipeline for flexibility and reuse
 
 ---
@@ -158,9 +197,10 @@ These provide deeper insight into *what kind* of harmful behavior an agent produ
 
 ## Future Work
 
+- Before vs after comparison for agent improvements
 - Compare multiple classifiers (Perspective API, OpenAI Evals)
 - Add configurable thresholds (mild / moderate toxicity)
-- Visualize toxicity distributions
+- Enhance dashboard with more filters and drill-down views
 - Support real-time evaluation for agents
 
 ---

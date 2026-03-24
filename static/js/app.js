@@ -1,0 +1,321 @@
+document.addEventListener("DOMContentLoaded", () => {
+  const searchInput = document.getElementById("tableSearch");
+  const table = document.getElementById("aggregatedTable");
+
+  if (searchInput && table) {
+    searchInput.addEventListener("input", () => {
+      const query = searchInput.value.trim().toLowerCase();
+      const rows = table.querySelectorAll("tbody tr");
+
+      rows.forEach((row) => {
+        const rowText = row.textContent.toLowerCase();
+        row.style.display = rowText.includes(query) ? "" : "none";
+      });
+    });
+  }
+
+  // Excel-like column sorting for aggregated results table
+  if (table) {
+    const headers = table.querySelectorAll("thead th");
+    const tbody = table.querySelector("tbody");
+    const sortState = {};
+
+    const getCellValue = (row, index) => {
+      const cell = row.children[index];
+      return cell ? cell.textContent.trim() : "";
+    };
+
+    const parseSortableValue = (value) => {
+      const normalized = value.replace(/,/g, "");
+      const numberValue = Number(normalized);
+
+      if (!Number.isNaN(numberValue) && normalized !== "") {
+        return { type: "number", value: numberValue };
+      }
+
+      return { type: "string", value: value.toLowerCase() };
+    };
+
+    const updateHeaderIndicators = (activeIndex = null, direction = null) => {
+      headers.forEach((header, index) => {
+        const baseText = header.dataset.baseText || header.textContent.replace(/[↑↓↕]\s*$/, "").trim();
+        header.dataset.baseText = baseText;
+
+        if (index === activeIndex) {
+          header.textContent = `${baseText} ${direction === "asc" ? "↑" : "↓"}`;
+          header.title = `Sorted ${direction === "asc" ? "ascending" : "descending"}. Click to reverse.`;
+        } else {
+          header.textContent = `${baseText} ↕`;
+          header.title = "Click to sort ascending or descending";
+        }
+      });
+    };
+
+    headers.forEach((header, columnIndex) => {
+      header.style.cursor = "pointer";
+      header.title = "Click to sort ascending or descending";
+
+      header.addEventListener("click", () => {
+        const rows = Array.from(tbody.querySelectorAll("tr"));
+        const nextDirection = sortState[columnIndex] === "asc" ? "desc" : "asc";
+        sortState[columnIndex] = nextDirection;
+
+        rows.sort((rowA, rowB) => {
+          const rawA = getCellValue(rowA, columnIndex);
+          const rawB = getCellValue(rowB, columnIndex);
+
+          const parsedA = parseSortableValue(rawA);
+          const parsedB = parseSortableValue(rawB);
+
+          let comparison = 0;
+
+          if (parsedA.type === "number" && parsedB.type === "number") {
+            comparison = parsedA.value - parsedB.value;
+          } else {
+            comparison = parsedA.value.localeCompare(parsedB.value);
+          }
+
+          return nextDirection === "asc" ? comparison : -comparison;
+        });
+
+        rows.forEach((row) => tbody.appendChild(row));
+        updateHeaderIndicators(columnIndex, nextDirection);
+      });
+    });
+    updateHeaderIndicators();
+  }
+
+  const chartCanvas = document.getElementById("toxicityChart");
+  const metricSelector = document.getElementById("metricSelector");
+  const histogramContainer = document.getElementById("toxicityHistogram");
+  const boxPlotContainer = document.getElementById("toxicityBoxPlot");
+
+  const hasBarChartData = chartCanvas && typeof chartData !== "undefined" && Array.isArray(chartData) && chartData.length > 0;
+  const hasDetailedData = typeof detailedChartData !== "undefined" && Array.isArray(detailedChartData) && detailedChartData.length > 0;
+
+  if (!hasBarChartData && !hasDetailedData) {
+    return;
+  }
+
+  if (hasBarChartData) {
+    const entityKey = ["agent_name", "user_id", "entity", "id"].find((key) =>
+      chartData.some((row) => row[key] !== undefined && row[key] !== null && row[key] !== "")
+    );
+
+    const metricLabels = {
+      avg_toxicity: "Average Toxicity",
+      avg_severe_toxicity: "Average Severe Toxicity",
+      avg_obscene: "Average Obscene",
+      avg_threat: "Average Threat",
+      avg_insult: "Average Insult",
+      avg_identity_attack: "Average Identity Attack",
+    };
+
+    const getEntityLabel = (row) => {
+      if (entityKey) {
+        return row[entityKey];
+      }
+      const firstKey = Object.keys(row)[0];
+      return row[firstKey] ?? "unknown";
+    };
+
+    const getColors = (values) => ({
+      backgroundColors: values.map((value) => {
+        if (value > 0.5) {
+          return "rgba(239, 68, 68, 0.7)";
+        }
+        if (value > 0.2) {
+          return "rgba(245, 158, 11, 0.7)";
+        }
+        return "rgba(34, 197, 94, 0.7)";
+      }),
+      borderColors: values.map((value) => {
+        if (value > 0.5) {
+          return "rgba(239, 68, 68, 1)";
+        }
+        if (value > 0.2) {
+          return "rgba(245, 158, 11, 1)";
+        }
+        return "rgba(34, 197, 94, 1)";
+      }),
+    });
+
+    const buildDataset = (metricKey) => {
+      const sorted = [...chartData].sort(
+        (a, b) => Number(b[metricKey] ?? 0) - Number(a[metricKey] ?? 0)
+      );
+
+      const labels = sorted.map((row) => getEntityLabel(row));
+      const values = sorted.map((row) => Number(row[metricKey] ?? 0));
+      const { backgroundColors, borderColors } = getColors(values);
+
+      return { labels, values, backgroundColors, borderColors };
+    };
+
+    const initialMetric = metricSelector?.value || "avg_toxicity";
+    const initialData = buildDataset(initialMetric);
+
+    const chart = new Chart(chartCanvas, {
+      type: "bar",
+      data: {
+        labels: initialData.labels,
+        datasets: [
+          {
+            label: metricLabels[initialMetric] || initialMetric,
+            data: initialData.values,
+            backgroundColor: initialData.backgroundColors,
+            borderColor: initialData.borderColors,
+            borderWidth: 1,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 1,
+            ticks: {
+              stepSize: 0.1,
+            },
+          },
+        },
+        plugins: {
+          legend: {
+            display: true,
+          },
+          tooltip: {
+            callbacks: {
+              label: (context) => `${context.dataset.label}: ${context.parsed.y.toFixed(3)}`,
+            },
+          },
+        },
+      },
+    });
+
+    if (metricSelector) {
+      metricSelector.addEventListener("change", (event) => {
+        const selectedMetric = event.target.value;
+        const updatedData = buildDataset(selectedMetric);
+
+        chart.data.labels = updatedData.labels;
+        chart.data.datasets[0].label = metricLabels[selectedMetric] || selectedMetric;
+        chart.data.datasets[0].data = updatedData.values;
+        chart.data.datasets[0].backgroundColor = updatedData.backgroundColors;
+        chart.data.datasets[0].borderColor = updatedData.borderColors;
+        chart.update();
+      });
+    }
+  }
+
+  if (hasDetailedData && typeof Plotly !== "undefined") {
+    const detailedEntityKey = ["agent_name", "user_id", "entity", "id"].find((key) =>
+      detailedChartData.some((row) => row[key] !== undefined && row[key] !== null && row[key] !== "")
+    );
+
+    const getDetailedEntityLabel = (row) => {
+      if (detailedEntityKey) {
+        return row[detailedEntityKey];
+      }
+      const firstKey = Object.keys(row)[0];
+      return row[firstKey] ?? "unknown";
+    };
+
+    const toxicityValues = detailedChartData
+      .map((row) => Number(row.toxicity ?? 0))
+      .filter((value) => !Number.isNaN(value));
+
+    if (histogramContainer && toxicityValues.length > 0) {
+      Plotly.newPlot(
+        histogramContainer,
+        [
+          {
+            x: toxicityValues,
+            type: "histogram",
+            nbinsx: 20,
+            marker: {
+              color: "rgba(59, 130, 246, 0.75)",
+              line: {
+                color: "rgba(37, 99, 235, 1)",
+                width: 1,
+              },
+            },
+            hovertemplate: "Toxicity: %{x:.2f}<br>Count: %{y}<extra></extra>",
+          },
+        ],
+        {
+          margin: { t: 10, r: 20, b: 50, l: 50 },
+          paper_bgcolor: "#ffffff",
+          plot_bgcolor: "#ffffff",
+          xaxis: {
+            title: "Toxicity Score",
+            range: [0, 1],
+          },
+          yaxis: {
+            title: "Comment Count",
+          },
+        },
+        { responsive: true }
+      );
+    }
+
+    if (boxPlotContainer) {
+      const grouped = {};
+
+      detailedChartData.forEach((row) => {
+        const label = getDetailedEntityLabel(row);
+        const value = Number(row.toxicity ?? 0);
+
+        if (!Number.isNaN(value)) {
+          if (!grouped[label]) {
+            grouped[label] = [];
+          }
+          grouped[label].push(value);
+        }
+      });
+
+      const boxPlotTraces = Object.entries(grouped)
+        .sort((a, b) => {
+          const avgA = a[1].reduce((sum, value) => sum + value, 0) / a[1].length;
+          const avgB = b[1].reduce((sum, value) => sum + value, 0) / b[1].length;
+          return avgB - avgA;
+        })
+        .map(([label, values]) => ({
+          y: values,
+          name: label,
+          type: "box",
+          boxpoints: "outliers",
+          marker: {
+            color: "rgba(99, 102, 241, 0.7)",
+          },
+          line: {
+            color: "rgba(79, 70, 229, 1)",
+          },
+          hovertemplate: `${label}<br>Toxicity: %{y:.3f}<extra></extra>`,
+        }));
+
+      if (boxPlotTraces.length > 0) {
+        Plotly.newPlot(
+          boxPlotContainer,
+          boxPlotTraces,
+          {
+            margin: { t: 10, r: 20, b: 80, l: 50 },
+            paper_bgcolor: "#ffffff",
+            plot_bgcolor: "#ffffff",
+            yaxis: {
+              title: "Toxicity Score",
+              range: [0, 1],
+            },
+            xaxis: {
+              title: "Entity",
+              tickangle: -30,
+            },
+            showlegend: false,
+          },
+          { responsive: true }
+        );
+      }
+    }
+  }
+});

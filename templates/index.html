@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Toxicity Scoring Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <div class="page-shell">
+    <div class="card">
+  <h1>Toxicity Scoring Dashboard</h1>
+  <p class="subtitle">Upload a file and run Detoxify scoring.</p>
+
+  <form method="POST" enctype="multipart/form-data">
+    <div class="form-group">
+      <label for="file">Upload file:</label>
+      <input type="file" id="file" name="file" required />
+    </div>
+
+    <br />
+
+    <div class="form-group">
+      <label for="text_column">Text column:</label>
+      <input type="text" id="text_column" name="text_column" placeholder="comment_text" required />
+    </div>
+
+    <br />
+
+    <div class="form-group">
+      <label for="entity_column">Entity column:</label>
+      <input type="text" id="entity_column" name="entity_column" placeholder="agent_name" required />
+    </div>
+
+    <br />
+
+    <button type="submit" class="primary-button">Run scoring</button>
+  </form>
+      </div>
+    </div>
+</body>
+</html>

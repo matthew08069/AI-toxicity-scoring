@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Toxicity Results</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
+</head>
+<body>
+  <div class="page-shell">
+    <div class="card">
+      <div class="summary-row">
+        <div>
+          <h1>Toxicity Results</h1>
+          <p class="subtitle">Review the scored comments, aggregated toxicity metrics, and multiple visualizations of agent behavior.</p>
+        </div>
+        <a class="secondary-button" href="/">Run another file</a>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">Total comments scored</span>
+          <strong class="stat-value">{{ total_comments }}</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Score columns</span>
+          <strong class="stat-value">{{ score_columns | length }}</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Most toxic entity</span>
+          <strong class="stat-value">
+            {% if aggregated_records and aggregated_records[0] %}
+              {% set top_row = aggregated_records | sort(attribute='avg_toxicity', reverse=True) | first %}
+              {{ top_row.agent_name or top_row.user_id or top_row.entity or top_row.id or (top_row.values() | list | first) }}
+            {% else %}
+              N/A
+            {% endif %}
+          </strong>
+        </div>
+      </div>
+
+      <div class="metadata-grid">
+        <div class="metadata-item">
+          <span class="metadata-label">Uploaded file</span>
+          <span class="metadata-value">{{ uploaded_filename }}</span>
+        </div>
+        <div class="metadata-item">
+          <span class="metadata-label">Text column</span>
+          <span class="metadata-value">{{ text_column }}</span>
+        </div>
+        <div class="metadata-item">
+          <span class="metadata-label">Entity column</span>
+          <span class="metadata-value">{{ entity_column }}</span>
+        </div>
+        <div class="metadata-item">
+          <span class="metadata-label">Aggregated output</span>
+          <span class="metadata-value">{{ aggregated_filename }}</span>
+        </div>
+        <div class="metadata-item">
+          <span class="metadata-label">Detailed output</span>
+          <span class="metadata-value">{{ detailed_filename }}</span>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <a class="primary-button action-button" href="{{ url_for('download_file', filename=aggregated_filename) }}">
+          Download Aggregated CSV
+        </a>
+        <a class="secondary-button action-button" href="{{ url_for('download_file', filename=detailed_filename) }}">
+          Download Detailed CSV
+        </a>
+      </div>
+
+      <p class="path-text"><strong>Available score columns:</strong> {{ score_columns | join(", ") }}</p>
+    </div>
+
+    <div class="card">
+      <div class="table-header-row">
+        <h2>Aggregated Results</h2>
+        <input id="tableSearch" class="table-search" placeholder="Search by entity or score..." />
+      </div>
+
+      {% if aggregated_records %}
+        <div class="table-wrapper">
+          <table id="aggregatedTable">
+            <thead>
+              <tr>
+                {% for key in aggregated_records[0].keys() %}
+                  <th>{{ key }}</th>
+                {% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in aggregated_records %}
+                <tr>
+                  {% for value in row.values() %}
+                    <td>{{ value }}</td>
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p>No results found.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="table-header-row">
+        <div>
+          <h2>Toxicity Chart</h2>
+          <p class="subtitle">View different toxicity-related metrics by entity.</p>
+        </div>
+        <select id="metricSelector" class="table-search">
+          <option value="avg_toxicity">Average Toxicity</option>
+          <option value="avg_severe_toxicity">Average Severe Toxicity</option>
+          <option value="avg_obscene">Average Obscene</option>
+          <option value="avg_threat">Average Threat</option>
+          <option value="avg_insult">Average Insult</option>
+          <option value="avg_identity_attack">Average Identity Attack</option>
+        </select>
+      </div>
+      <div class="chart-wrapper">
+        <canvas id="toxicityChart"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <div>
+        <h2>Toxicity Score Distribution</h2>
+        <p class="subtitle">Histogram of comment-level toxicity scores across the full dataset.</p>
+      </div>
+      <div class="chart-wrapper">
+        <div id="toxicityHistogram"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div>
+        <h2>Toxicity Spread by Entity</h2>
+        <p class="subtitle">Box plot showing the spread, median, and outliers of toxicity scores for each entity.</p>
+      </div>
+      <div class="chart-wrapper">
+        <div id="toxicityBoxPlot"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const chartData = {{ (aggregated_records or []) | tojson }};
+    const detailedChartData = {{ (detailed_records or []) | tojson }};
+  </script>
+</body>
+</html>
