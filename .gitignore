@@ -9,4 +9,5 @@ output/
 
 # macOS
 .DS_Storedata/
-output/
+.DS_Store
+**/.DS_Store
