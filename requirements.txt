@@ -4,3 +4,4 @@ pandas
 pyarrow
 tqdm
 flask
+plotly
