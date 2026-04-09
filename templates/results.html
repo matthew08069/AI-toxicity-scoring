@@ -141,6 +141,16 @@
 
     <div class="card">
       <div>
+        <h2>Toxicity Trend Over Time</h2>
+        <p class="subtitle">Track how toxicity changes over time or message progression for each entity.</p>
+      </div>
+      <div class="chart-wrapper">
+        <div id="toxicityTimeSeries"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div>
         <h2>Toxicity Spread by Entity</h2>
         <p class="subtitle">Box plot showing the spread, median, and outliers of toxicity scores for each entity.</p>
       </div>
@@ -153,6 +163,7 @@
   <script>
     const chartData = {{ (aggregated_records or []) | tojson }};
     const detailedChartData = {{ (detailed_records or []) | tojson }};
+    const timeSeriesData = {{ (time_series_records or []) | tojson }};
   </script>
 </body>
 </html>

@@ -10,7 +10,10 @@
   <div class="page-shell">
     <div class="card">
   <h1>Toxicity Scoring Dashboard</h1>
-  <p class="subtitle">Upload a file and run Detoxify scoring.</p>
+  <p class="subtitle">Upload a CSV, Parquet, or JSON file and run Detoxify scoring.</p>
+  <p class="subtitle" style="font-size: 0.9em; opacity: 0.8;">
+    For JSON files, default columns are: <b>text</b> (text column) and <b>agentName</b> (entity column).
+  </p>
 
   <form method="POST" enctype="multipart/form-data">
     <div class="form-group">
@@ -22,14 +25,14 @@
 
     <div class="form-group">
       <label for="text_column">Text column:</label>
-      <input type="text" id="text_column" name="text_column" placeholder="comment_text" required />
+      <input type="text" id="text_column" name="text_column" placeholder="comment_text (JSON default: text)" />
     </div>
 
     <br />
 
     <div class="form-group">
       <label for="entity_column">Entity column:</label>
-      <input type="text" id="entity_column" name="entity_column" placeholder="agent_name" required />
+      <input type="text" id="entity_column" name="entity_column" placeholder="agent_name (JSON default: agentName)" />
     </div>
 
     <br />

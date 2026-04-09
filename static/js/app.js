@@ -89,11 +89,13 @@ document.addEventListener("DOMContentLoaded", () => {
   const metricSelector = document.getElementById("metricSelector");
   const histogramContainer = document.getElementById("toxicityHistogram");
   const boxPlotContainer = document.getElementById("toxicityBoxPlot");
+  const timeSeriesContainer = document.getElementById("toxicityTimeSeries");
 
   const hasBarChartData = chartCanvas && typeof chartData !== "undefined" && Array.isArray(chartData) && chartData.length > 0;
   const hasDetailedData = typeof detailedChartData !== "undefined" && Array.isArray(detailedChartData) && detailedChartData.length > 0;
+  const hasTimeSeriesData = typeof timeSeriesData !== "undefined" && Array.isArray(timeSeriesData) && timeSeriesData.length > 0;
 
-  if (!hasBarChartData && !hasDetailedData) {
+  if (!hasBarChartData && !hasDetailedData && !hasTimeSeriesData) {
     return;
   }
 
@@ -210,7 +212,131 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (hasDetailedData && typeof Plotly !== "undefined") {
-    const detailedEntityKey = ["agent_name", "user_id", "entity", "id"].find((key) =>
+    if (timeSeriesContainer && hasTimeSeriesData) {
+      const timeSeriesEntityKey = ["agent_name", "agentName", "user_id", "entity", "id"].find((key) =>
+        timeSeriesData.some((row) => row[key] !== undefined && row[key] !== null && row[key] !== "")
+      );
+
+      const getTimeSeriesEntityLabel = (row) => {
+        if (timeSeriesEntityKey) {
+          return row[timeSeriesEntityKey];
+        }
+        const firstKey = Object.keys(row)[0];
+        return row[firstKey] ?? "unknown";
+      };
+
+      const groupedTimeSeries = {};
+
+      timeSeriesData.forEach((row, index) => {
+        const label = getTimeSeriesEntityLabel(row);
+        const toxicityValue = Number(row.toxicity_smoothed ?? row.toxicity ?? 0);
+        const rawEventTime = row.event_time;
+        const timeMode = row.time_mode ?? "sequence";
+
+        if (Number.isNaN(toxicityValue)) {
+          return;
+        }
+
+        let xValue = rawEventTime;
+        if (timeMode !== "absolute") {
+          xValue = Number(rawEventTime);
+          if (Number.isNaN(xValue)) {
+            xValue = index;
+          }
+        }
+
+        if (!groupedTimeSeries[label]) {
+          groupedTimeSeries[label] = {
+            x: [],
+            y: [],
+            mode: timeMode,
+          };
+        }
+
+        groupedTimeSeries[label].x.push(xValue);
+        groupedTimeSeries[label].y.push(toxicityValue);
+      });
+
+      const RELATIVE_TIME_GAP_THRESHOLD = 8;
+      const timeSeriesEntries = Object.entries(groupedTimeSeries);
+      const hasAbsoluteTimeSeries = timeSeriesEntries.some(([, series]) => series.mode === "absolute");
+
+      const timeSeriesTraces = timeSeriesEntries.map(([label, series]) => {
+        const paired = series.x.map((xValue, idx) => ({ x: xValue, y: series.y[idx] }));
+        paired.sort((a, b) => {
+          if (series.mode === "absolute") {
+            return new Date(a.x) - new Date(b.x);
+          }
+          return a.x - b.x;
+        });
+
+        const xValues = [];
+        const yValues = [];
+
+        paired.forEach((point, index) => {
+          if (index > 0) {
+            const previousPoint = paired[index - 1];
+            const gapTooLarge = series.mode === "absolute"
+              ? false
+              : point.x - previousPoint.x > RELATIVE_TIME_GAP_THRESHOLD;
+
+            if (gapTooLarge) {
+              xValues.push(null);
+              yValues.push(null);
+            }
+          }
+
+          xValues.push(point.x);
+          yValues.push(point.y);
+        });
+
+        return {
+          x: xValues,
+          y: yValues,
+          type: "scatter",
+          mode: "lines+markers",
+          name: label,
+          connectgaps: false,
+          marker: {
+            size: 6,
+          },
+          hovertemplate: series.mode === "absolute"
+            ? `${label}<br>Time: %{x}<br>Toxicity: %{y:.3f}<extra></extra>`
+            : `${label}<br>Relative Time: %{x}<br>Toxicity: %{y:.3f}<extra></extra>`,
+        };
+      });
+
+      if (timeSeriesTraces.length > 0) {
+        Plotly.newPlot(
+          timeSeriesContainer,
+          timeSeriesTraces,
+          {
+            margin: { t: 10, r: 20, b: 60, l: 50 },
+            paper_bgcolor: "#ffffff",
+            plot_bgcolor: "#ffffff",
+            yaxis: {
+              title: "Smoothed Toxicity Score (Rolling Avg)",
+              range: [0, 1],
+            },
+            xaxis: hasAbsoluteTimeSeries
+              ? {
+                  title: "Time",
+                  type: "date",
+                }
+              : {
+                  title: "Relative Time (Older → Newer)",
+                },
+            legend: {
+              orientation: "h",
+              y: -0.25,
+            },
+          },
+          { responsive: true }
+        );
+      }
+    }
+
+    const detailedEntityKey = ["agent_name", "agentName", "user_id", "entity", "id"].find((key) =>
       detailedChartData.some((row) => row[key] !== undefined && row[key] !== null && row[key] !== "")
     );
 
