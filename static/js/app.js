@@ -91,6 +91,68 @@ document.addEventListener("DOMContentLoaded", () => {
   const boxPlotContainer = document.getElementById("toxicityBoxPlot");
   const timeSeriesContainer = document.getElementById("toxicityTimeSeries");
 
+  const normalizeLabel = (value) => {
+    if (value === undefined || value === null || value === "") {
+      return "unknown";
+    }
+
+    return String(value)
+      .trim()
+      .toLowerCase()
+      .replace(/[<>]/g, "");
+  };
+
+  const normalizeTimeMode = (value) => {
+    if (value === undefined || value === null || value === "") {
+      return "sequence";
+    }
+    return String(value).trim().toLowerCase();
+  };
+
+  const parseAbsoluteTimeForPlot = (rawValue) => {
+    if (rawValue === undefined || rawValue === null || rawValue === "") {
+      return null;
+    }
+
+    let value = String(rawValue).trim();
+
+    if (!value) {
+      return null;
+    }
+
+    // Handle pandas format: "2026-04-09 06:23:50.823000+00:00"
+    if (value.includes(" ") && !value.includes("T")) {
+      value = value.replace(" ", "T");
+    }
+
+    // Trim microseconds to milliseconds (JS Date can't handle 6 digits well)
+    value = value.replace(/(\.\d{3})\d+/, "$1");
+
+    const parsed = new Date(value);
+
+    if (Number.isNaN(parsed.getTime())) {
+      console.warn("Invalid date skipped:", rawValue);
+      return null;
+    }
+
+    return parsed.toISOString();
+  };
+
+  const shouldHideLabelInTimeSeries = (label) => {
+    return ["unknown", "bot_name", "bot id"].includes(label);
+  };
+
+  const getAbsoluteGapInMinutes = (currentValue, previousValue) => {
+    const currentTime = new Date(currentValue).getTime();
+    const previousTime = new Date(previousValue).getTime();
+
+    if (Number.isNaN(currentTime) || Number.isNaN(previousTime)) {
+      return 0;
+    }
+
+    return (currentTime - previousTime) / (1000 * 60);
+  };
+
   const hasBarChartData = chartCanvas && typeof chartData !== "undefined" && Array.isArray(chartData) && chartData.length > 0;
   const hasDetailedData = typeof detailedChartData !== "undefined" && Array.isArray(detailedChartData) && detailedChartData.length > 0;
   const hasTimeSeriesData = typeof timeSeriesData !== "undefined" && Array.isArray(timeSeriesData) && timeSeriesData.length > 0;
@@ -219,26 +281,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const getTimeSeriesEntityLabel = (row) => {
         if (timeSeriesEntityKey) {
-          return row[timeSeriesEntityKey];
+          return normalizeLabel(row[timeSeriesEntityKey]);
         }
         const firstKey = Object.keys(row)[0];
-        return row[firstKey] ?? "unknown";
+        return normalizeLabel(row[firstKey]);
       };
 
       const groupedTimeSeries = {};
 
       timeSeriesData.forEach((row, index) => {
         const label = getTimeSeriesEntityLabel(row);
+        if (shouldHideLabelInTimeSeries(label)) {
+          return;
+        }
         const toxicityValue = Number(row.toxicity_smoothed ?? row.toxicity ?? 0);
         const rawEventTime = row.event_time;
-        const timeMode = row.time_mode ?? "sequence";
+        const timeMode = normalizeTimeMode(row.time_mode);
 
         if (Number.isNaN(toxicityValue)) {
           return;
         }
 
-        let xValue = rawEventTime;
-        if (timeMode !== "absolute") {
+        let xValue;
+        if (timeMode === "absolute") {
+          xValue = parseAbsoluteTimeForPlot(rawEventTime);
+          if (!xValue) {
+            return;
+          }
+        } else {
           xValue = Number(rawEventTime);
           if (Number.isNaN(xValue)) {
             xValue = index;
@@ -251,6 +321,8 @@ document.addEventListener("DOMContentLoaded", () => {
             y: [],
             mode: timeMode,
           };
+        } else if (groupedTimeSeries[label].mode !== "absolute" && timeMode === "absolute") {
+          groupedTimeSeries[label].mode = "absolute";
         }
 
         groupedTimeSeries[label].x.push(xValue);
@@ -258,10 +330,34 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       const RELATIVE_TIME_GAP_THRESHOLD = 8;
+      const ABSOLUTE_TIME_GAP_THRESHOLD_MINUTES = 10;
       const timeSeriesEntries = Object.entries(groupedTimeSeries);
-      const hasAbsoluteTimeSeries = timeSeriesEntries.some(([, series]) => series.mode === "absolute");
 
-      const timeSeriesTraces = timeSeriesEntries.map(([label, series]) => {
+      const MAX_TIME_SERIES_AGENTS = 3;
+
+      const rankedTimeSeriesEntries = timeSeriesEntries
+        .map(([label, series]) => {
+          const peakToxicity = series.y.length > 0 ? Math.max(...series.y) : 0;
+          const averageToxicity = series.y.length > 0
+            ? series.y.reduce((sum, value) => sum + value, 0) / series.y.length
+            : 0;
+
+          return [label, series, peakToxicity, averageToxicity];
+        })
+        .sort((a, b) => {
+          if (b[2] !== a[2]) {
+            return b[2] - a[2];
+          }
+          return b[3] - a[3];
+        });
+
+      const selectedTimeSeriesEntries = rankedTimeSeriesEntries
+        .slice(0, MAX_TIME_SERIES_AGENTS)
+        .map(([label, series]) => [label, series]);
+
+      const hasAbsoluteTimeSeries = selectedTimeSeriesEntries.length > 0 && selectedTimeSeriesEntries.every(([, series]) => series.mode === "absolute");
+
+      const timeSeriesTraces = selectedTimeSeriesEntries.map(([label, series]) => {
         const paired = series.x.map((xValue, idx) => ({ x: xValue, y: series.y[idx] }));
         paired.sort((a, b) => {
           if (series.mode === "absolute") {
@@ -277,7 +373,7 @@ document.addEventListener("DOMContentLoaded", () => {
           if (index > 0) {
             const previousPoint = paired[index - 1];
             const gapTooLarge = series.mode === "absolute"
-              ? false
+              ? getAbsoluteGapInMinutes(point.x, previousPoint.x) > ABSOLUTE_TIME_GAP_THRESHOLD_MINUTES
               : point.x - previousPoint.x > RELATIVE_TIME_GAP_THRESHOLD;
 
             if (gapTooLarge) {
@@ -294,11 +390,15 @@ document.addEventListener("DOMContentLoaded", () => {
           x: xValues,
           y: yValues,
           type: "scatter",
-          mode: "lines+markers",
+          mode: "lines",
           name: label,
           connectgaps: false,
+          line: {
+            width: 3,
+          },
           marker: {
-            size: 6,
+            size: 4,
+            opacity: 0.7,
           },
           hovertemplate: series.mode === "absolute"
             ? `${label}<br>Time: %{x}<br>Toxicity: %{y:.3f}<extra></extra>`
@@ -311,27 +411,61 @@ document.addEventListener("DOMContentLoaded", () => {
           timeSeriesContainer,
           timeSeriesTraces,
           {
-            margin: { t: 10, r: 20, b: 60, l: 50 },
+            margin: { t: 70, r: 30, b: 90, l: 70 },
+            height: 560,
             paper_bgcolor: "#ffffff",
             plot_bgcolor: "#ffffff",
+            title: {
+              text: `Showing top ${timeSeriesTraces.length} agents by peak toxicity for readability`,
+              x: 0,
+              xanchor: "left",
+              font: {
+                size: 14,
+              },
+            },
             yaxis: {
               title: "Smoothed Toxicity Score (Rolling Avg)",
               range: [0, 1],
+              tickfont: {
+                size: 14,
+              },
+              titlefont: {
+                size: 16,
+              },
             },
             xaxis: hasAbsoluteTimeSeries
               ? {
                   title: "Time",
                   type: "date",
+                  tickfont: {
+                    size: 14,
+                  },
+                  titlefont: {
+                    size: 16,
+                  },
                 }
               : {
                   title: "Relative Time (Older → Newer)",
+                  type: "linear",
+                  tickfont: {
+                    size: 14,
+                  },
+                  titlefont: {
+                    size: 16,
+                  },
                 },
             legend: {
               orientation: "h",
-              y: -0.25,
+              y: -0.28,
+              font: {
+                size: 14,
+              },
             },
           },
-          { responsive: true }
+          {
+            responsive: true,
+            displaylogo: false,
+          }
         );
       }
     }
@@ -342,10 +476,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const getDetailedEntityLabel = (row) => {
       if (detailedEntityKey) {
-        return row[detailedEntityKey];
+        return normalizeLabel(row[detailedEntityKey]);
       }
       const firstKey = Object.keys(row)[0];
-      return row[firstKey] ?? "unknown";
+      return normalizeLabel(row[firstKey]);
     };
 
     const toxicityValues = detailedChartData
